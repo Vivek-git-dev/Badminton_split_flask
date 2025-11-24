@@ -1,0 +1,60 @@
+<form method="post" action="{{ url_for('download_csv') }}">
+  <!-- include all original inputs so download can recompute -->
+  <input type="hidden" name="court" value="{{ data.court }}">
+  <input type="hidden" name="shuttle" value="{{ data.shuttle }}">
+  <input type="hidden" name="num_members" value="{{ data.rows|length }}">
+  <input type="hidden" name="duration" value="{{ data.duration or 0 }}">
+  <input type="hidden" name="mode" value="{{ data.type }}">
+
+  <div class="table-responsive">
+    <table class="table table-sm">
+      <thead class="table-light">
+        <tr>
+          <th>Name</th>
+          <th>Hours</th>
+          <th>Court share</th>
+          <th>Shuttle share</th>
+          <th>Total</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in data.rows %}
+        <tr>
+          <td>{{ r.name }}</td>
+          <td>{{ "%.2f"|format(r.hours) }}</td>
+          <td>{{ "%.2f"|format(r.court_share) }}</td>
+          <td>{{ "%.2f"|format(r.shuttle_share) }}</td>
+          <td>{{ "%.2f"|format(r.total) }}</td>
+        </tr>
+        <!-- include hidden member inputs for CSV recompute -->
+        <input type="hidden" name="name_{{ loop.index }}" value="{{ r.name }}">
+        <input type="hidden" name="hours_{{ loop.index }}" value="{{ "%.2f"|format(r.hours) }}">
+        {# include attendance hidden inputs if available; save outer loop index to reference inside inner loop #}
+        {% if data.attendance is defined %}
+          {% set member_idx = loop.index0 %}
+          {% for h in range(1, (data.duration or 0) + 1) %}
+            {% if data.attendance[member_idx][h-1] %}
+              <input type="hidden" name="att_{{ member_idx + 1 }}_{{ h }}" value="on">
+            {% endif %}
+          {% endfor %}
+        {% endif %}
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <div class="mb-3">
+    <strong>Summary:</strong>
+    <div>Court total: {{ "%.2f"|format(data.court) }}</div>
+    <div>Shuttle total: {{ "%.2f"|format(data.shuttle) }}</div>
+    {% if data.duration %}
+      <div>Duration (hours): {{ data.duration }}</div>
+      <div>Court per hour: {{ "%.2f"|format(data.court_per_hour) }}</div>
+    {% else %}
+      <div>Court per member-hour: {{ "%.4f"|format(data.court_per_unit) }}</div>
+    {% endif %}
+  </div>
+
+  <button class="btn btn-primary">Download Excel</button>
+  <a class="btn btn-secondary" href="/">New split</a>
+</form>
