@@ -13,7 +13,7 @@
       <input id="court" name="court" class="form-control" value="100.00" />
     </div>
     <div class="col-md-4">
-      <label class="form-label">Shuttlecock Amount (total)</label>
+      <label class="form-label">Shuttlecock Amount (Total)</label>
       <input id="shuttle" name="shuttle" class="form-control" value="0.00" />
     </div>
     <div class="col-md-4">
@@ -128,9 +128,7 @@ document.getElementById('calculateBtn').addEventListener('click', async function
   const form = document.getElementById('membersForm');
   const formData = new FormData(form);
   // include checkboxes values: FormData will include checked boxes only (with value 'on' absent), server reads 'on'
-  // include mode explicitly
   formData.append('mode', 'attendance');
-  // include num_members and duration as numbers
   // send via fetch to /calculate and expect partial HTML
   try {
     const resp = await fetch('{{ url_for('calculate') }}', {

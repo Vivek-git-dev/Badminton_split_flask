@@ -6,7 +6,6 @@ from datetime import datetime
 
 app = Flask(__name__)
 
-
 @app.route('/', methods=['GET', 'POST'])
 def index():
     """Initial page: choose totals, number of members, duration and mode."""
@@ -25,7 +24,6 @@ def index():
 
     # GET
     return render_template('index.html')
-
 
 @app.route('/members')
 def members():
@@ -106,10 +104,6 @@ def compute_shares_from_form(form, num_members, duration, mode, court, shuttle):
             'rows': rows,
         }
 
-    # This function only supports the attendance-per-hour mode.
-    # (Proportional-by-hours mode removed to keep project focused.)
-
-
 @app.route('/calculate', methods=['POST'])
 def calculate():
     # receive member fields and compute
@@ -127,7 +121,7 @@ def calculate():
     except ValueError as e:
         return render_template('members.html', court=court, shuttle=shuttle, num_members=num_members, duration=duration, mode=mode, error=str(e))
 
-    # If this is an AJAX request, return only the results partial
+    
     if request.headers.get('X-Requested-With') == 'XMLHttpRequest':
         return render_template('partials/results_partial.html', data=data)
 
