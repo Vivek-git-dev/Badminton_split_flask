@@ -18,11 +18,19 @@
     </div>
     <div class="col-md-4">
       <label class="form-label">Number of Members</label>
-      <input id="num_members" name="num_members" class="form-control" value="4" />
+      <select id="num_members" name="num_members" class="form-select">
+        {% for n in range(1, (MAX_MEMBERS|default(25))+1) %}
+          <option value="{{ n }}" {% if n==4 %}selected{% endif %}>{{ n }}</option>
+        {% endfor %}
+      </select>
     </div>
     <div class="col-md-4">
       <label class="form-label">Duration (hours)</label>
-      <input id="duration" name="duration" class="form-control" value="1" />
+      <select id="duration" name="duration" class="form-select">
+        {% for h in range(1, (MAX_DURATION|default(10))+1) %}
+          <option value="{{ h }}" {% if h==1 %}selected{% endif %}>{{ h }}</option>
+        {% endfor %}
+      </select>
     </div>
     <div class="col-md-4">
       <!-- Mode fixed to attendance-per-hour -->
@@ -66,6 +74,10 @@
 <div id="resultsContainer" style="margin-top:16px;"></div>
 
 <script>
+// server-enforced limits exposed to client for validation
+const MAX_MEMBERS = {{ MAX_MEMBERS|default(25)|tojson }};
+const MAX_DURATION = {{ MAX_DURATION|default(10)|tojson }};
+
 // Helper to generate members table rows based on num_members and duration
 function buildMembersTable(num, duration) {
   const thead = document.querySelector('#membersTable thead tr');
@@ -81,10 +93,17 @@ function buildMembersTable(num, duration) {
   tbody.innerHTML = '';
   for (let i = 1; i <= num; i++) {
     const tr = document.createElement('tr');
+    // build hours select options 0..MAX_DURATION
+    let hoursOptions = '<select class="form-select form-select-sm" name="hours_' + i + '">';
+    for (let hh = 0; hh <= MAX_DURATION; hh++) {
+      hoursOptions += `<option value="${hh}">${hh}</option>`;
+    }
+    hoursOptions += '</select>';
+
     tr.innerHTML = `
       <td>${i}</td>
       <td><input class="form-control form-control-sm" name="name_${i}" value="Member${i}"></td>
-      <td><input class="form-control form-control-sm" name="hours_${i}" value="0.0"></td>
+      <td>${hoursOptions}</td>
     `;
     for (let h = 1; h <= duration; h++) {
       const td = document.createElement('td');
@@ -106,6 +125,14 @@ document.getElementById('nextBtn').addEventListener('click', function(){
   let duration = parseInt(document.getElementById('duration').value) || 0;
   if (num <= 0 || duration <= 0) {
     alert('Please enter valid number of members and duration');
+    return;
+  }
+  if (num > MAX_MEMBERS) {
+    alert('Number of members exceeds allowed maximum of ' + MAX_MEMBERS);
+    return;
+  }
+  if (duration > MAX_DURATION) {
+    alert('Duration exceeds allowed maximum of ' + MAX_DURATION + ' hours');
     return;
   }
   // populate hidden members form fields
@@ -131,7 +158,7 @@ document.getElementById('calculateBtn').addEventListener('click', async function
   formData.append('mode', 'attendance');
   // send via fetch to /calculate and expect partial HTML
   try {
-    const resp = await fetch('{{ url_for('calculate') }}', {
+    const resp = await fetch("{{ url_for('calculate') }}", {
       method: 'POST',
       headers: { 'X-Requested-With': 'XMLHttpRequest' },
       body: formData

@@ -1,10 +1,16 @@
-from flask import Flask, render_template, request, redirect, url_for, send_file, Response
+from flask import Flask, render_template, request, redirect, url_for, send_file, Response, flash
+import os
 import io
-import csv
 from openpyxl import Workbook
 from datetime import datetime
 
 app = Flask(__name__)
+# Load secret key from environment for session/flash/CSRF safety
+app.config['SECRET_KEY'] = os.environ.get('SHUTTLESPLIT_SECRET') or 'shuttle-split-default-secret'
+
+# Server-side limits (lowered per request)
+MAX_MEMBERS = int(os.environ.get('MAX_MEMBERS', '25'))
+MAX_DURATION = int(os.environ.get('MAX_DURATION', '10'))
 
 @app.route('/', methods=['GET', 'POST'])
 def index():
@@ -17,13 +23,25 @@ def index():
             num_members = int(request.form.get('num_members', '2') or 2)
             duration = int(request.form.get('duration', '1') or 1)
         except Exception:
-            return render_template('index.html', error='Please enter valid numbers')
+            return render_template('index.html', error='Please enter valid numbers', MAX_MEMBERS=MAX_MEMBERS, MAX_DURATION=MAX_DURATION)
         mode = request.form.get('mode', 'attendance')
+        # enforce limits early (before building member entry page)
+        if not (1 <= num_members <= MAX_MEMBERS):
+            return render_template('index.html', error=f'Number of members must be between 1 and {MAX_MEMBERS}')
+        if not (1 <= duration <= MAX_DURATION):
+            return render_template('index.html', error=f'Duration must be between 1 and {MAX_DURATION} hours')
+
+        # enforce limits early (before building member entry page)
+        if not (1 <= num_members <= MAX_MEMBERS):
+            return render_template('index.html', error=f'Number of members must be between 1 and {MAX_MEMBERS}', MAX_MEMBERS=MAX_MEMBERS, MAX_DURATION=MAX_DURATION)
+        if not (1 <= duration <= MAX_DURATION):
+            return render_template('index.html', error=f'Duration must be between 1 and {MAX_DURATION} hours', MAX_MEMBERS=MAX_MEMBERS, MAX_DURATION=MAX_DURATION)
+
         # pass values as query args
         return redirect(url_for('members', court=court, shuttle=shuttle, num_members=num_members, duration=duration, mode=mode))
 
-    # GET
-    return render_template('index.html')
+    # GET - pass server-side limits into template for client-side validation
+    return render_template('index.html', MAX_MEMBERS=MAX_MEMBERS, MAX_DURATION=MAX_DURATION)
 
 @app.route('/members')
 def members():
@@ -35,6 +53,9 @@ def members():
         duration = int(request.args.get('duration', '1') or 1)
     except Exception:
         return redirect(url_for('index'))
+    # enforce limits on GET as well
+    if not (1 <= num_members <= MAX_MEMBERS) or not (1 <= duration <= MAX_DURATION):
+        return render_template('index.html', error=f'Parameters out of allowed range. Members: 1-{MAX_MEMBERS}, Duration: 1-{MAX_DURATION} hours')
     mode = request.args.get('mode', 'attendance')
     return render_template('members.html', court=court, shuttle=shuttle, num_members=num_members, duration=duration, mode=mode)
 
@@ -115,6 +136,13 @@ def calculate():
         mode = request.form.get('mode', 'attendance')
     except Exception:
         return render_template('members.html', error='Invalid parameters. Please start over.')
+    # input limits
+    MAX_MEMBERS = 50
+    MAX_DURATION = 12
+    if not (1 <= num_members <= MAX_MEMBERS):
+        return render_template('members.html', court=court, shuttle=shuttle, num_members=num_members, duration=duration, mode=mode, error=f'Number of members must be between 1 and {MAX_MEMBERS}')
+    if not (1 <= duration <= MAX_DURATION):
+        return render_template('members.html', court=court, shuttle=shuttle, num_members=num_members, duration=duration, mode=mode, error=f'Duration must be between 1 and {MAX_DURATION} hours')
 
     try:
         data = compute_shares_from_form(request.form, num_members, duration, mode, court, shuttle)
@@ -139,32 +167,52 @@ def download_csv():
         duration = int(request.form.get('duration', '0') or 0)
         mode = request.form.get('mode', 'attendance')
     except Exception:
+        flash('Invalid download parameters. Please recalculate and try again.')
+        return redirect(url_for('index'))
+
+    # enforce limits
+    MAX_MEMBERS = 50
+    MAX_DURATION = 12
+    if not (1 <= num_members <= MAX_MEMBERS) or not (1 <= duration <= MAX_DURATION):
+        flash('Download parameters out of allowed range. Please recalculate with smaller values.')
         return redirect(url_for('index'))
 
     try:
         data = compute_shares_from_form(request.form, num_members, duration, mode, court, shuttle)
     except ValueError as e:
+        flash(str(e))
         return redirect(url_for('index'))
+
+    # helper to sanitize strings for Excel to prevent formula injection
+    def _sanitize_excel(val):
+        if isinstance(val, str) and val and val[0] in ('=', '+', '-', '@'):
+            return "'" + val
+        return val
 
     # create Excel workbook in-memory using openpyxl
     wb = Workbook()
     ws = wb.active
 
     ws.append(['Badminton split generated', datetime.now().isoformat()])
-    ws.append(['Court booking (total)', f"{data['court']:.2f}"])
-    ws.append(['Shuttlecock (total)', f"{data['shuttle']:.2f}"])
+    ws.append(['Court booking (total)', float(data.get('court', 0))])
+    ws.append(['Shuttlecock (total)', float(data.get('shuttle', 0))])
     if data.get('duration') is not None:
-        ws.append(['Duration (hours)', data['duration']])
+        ws.append(['Duration (hours)', int(data.get('duration', 0))])
     ws.append([])
     ws.append(['Name', 'Hours', 'Court share', 'Shuttle share', 'Total'])
     for row in data['rows']:
-        ws.append([row['name'], f"{row['hours']:.2f}", f"{row['court_share']:.2f}", f"{row['shuttle_share']:.2f}", f"{row['total']:.2f}"])
+        name = _sanitize_excel(row.get('name', ''))
+        hours = float(row.get('hours', 0))
+        court_share = float(row.get('court_share', 0))
+        shuttle_share = float(row.get('shuttle_share', 0))
+        total = float(row.get('total', 0))
+        ws.append([name, hours, round(court_share, 2), round(shuttle_share, 2), round(total, 2)])
     ws.append([])
     if data.get('type') == 'attendance':
-        ws.append(['Court per hour', f"{data.get('court_per_hour', 0):.2f}"])
+        ws.append(['Court per hour', round(float(data.get('court_per_hour', 0)), 2)])
     else:
-        ws.append(['Court per member-hour', f"{data.get('court_per_unit', 0):.4f}"])
-    ws.append(['Shuttle per member', f"{data.get('shuttle_per_member', 0):.2f}"])
+        ws.append(['Court per member-hour', round(float(data.get('court_per_unit', 0)), 4)])
+    ws.append(['Shuttle per member', round(float(data.get('shuttle_per_member', 0)), 2)])
 
     mem = io.BytesIO()
     wb.save(mem)
@@ -174,4 +222,6 @@ def download_csv():
 
 
 if __name__ == '__main__':
-    app.run(debug=True)
+    # Run with debug only when explicitly requested via environment
+    debug_mode = os.environ.get('FLASK_ENV') == 'development' or os.environ.get('DEBUG') == '1'
+    app.run(debug=debug_mode)
