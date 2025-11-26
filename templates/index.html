@@ -41,6 +41,12 @@
   </div>
 </form>
 
+<!-- Inline alert for client-side messages -->
+<div id="inlineAlert" class="alert alert-warning alert-dismissible fade show" role="alert" style="display:none; margin-top:16px;">
+  <span id="alertMessage"></span>
+  <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+</div>
+
 <!-- Members section (initially hidden) -->
 <div id="membersSection" style="display:none; margin-top:16px;">
   <h2 class="h5 mb-3">Enter Members and Attendance</h2>
@@ -74,6 +80,16 @@
 <div id="resultsContainer" style="margin-top:16px;"></div>
 
 <script>
+// Helper to show inline alert messages
+function showAlert(message, type = 'warning') {
+  const alertDiv = document.getElementById('inlineAlert');
+  const alertMsg = document.getElementById('alertMessage');
+  alertDiv.className = `alert alert-${type} alert-dismissible fade show`;
+  alertMsg.textContent = message;
+  alertDiv.style.display = 'block';
+  alertDiv.scrollIntoView({behavior: 'smooth'});
+}
+
 // server-enforced limits exposed to client for validation
 const MAX_MEMBERS = {{ MAX_MEMBERS|default(25)|tojson }};
 const MAX_DURATION = {{ MAX_DURATION|default(10)|tojson }};
@@ -124,15 +140,15 @@ document.getElementById('nextBtn').addEventListener('click', function(){
   let num = parseInt(document.getElementById('num_members').value) || 0;
   let duration = parseInt(document.getElementById('duration').value) || 0;
   if (num <= 0 || duration <= 0) {
-    alert('Please enter valid number of members and duration');
+    showAlert('Please enter valid number of members and duration', 'danger');
     return;
   }
   if (num > MAX_MEMBERS) {
-    alert('Number of members exceeds allowed maximum of ' + MAX_MEMBERS);
+    showAlert('Number of members exceeds allowed maximum of ' + MAX_MEMBERS, 'danger');
     return;
   }
   if (duration > MAX_DURATION) {
-    alert('Duration exceeds allowed maximum of ' + MAX_DURATION + ' hours');
+    showAlert('Duration exceeds allowed maximum of ' + MAX_DURATION + ' hours', 'danger');
     return;
   }
   // populate hidden members form fields
@@ -166,9 +182,57 @@ document.getElementById('calculateBtn').addEventListener('click', async function
     if (!resp.ok) throw new Error('Network response was not ok');
     const html = await resp.text();
     document.getElementById('resultsContainer').innerHTML = html;
+    
+    // Attach copy button handler after partial is loaded
+    const copyBtn = document.querySelector('#resultsContainer .copyToClipboardBtn');
+    if (copyBtn) {
+      copyBtn.addEventListener('click', function() {
+        const resultsContainer = document.getElementById('resultsContainer');
+        const table = resultsContainer.querySelector('table');
+        const summaryDiv = resultsContainer.querySelector('.mb-3');
+        
+        if (!table) {
+          showAlert('No table found to copy', 'danger');
+          return;
+        }
+        
+        // Extract table data as tab-separated text
+        let text = '';
+        const rows = table.querySelectorAll('tr');
+        rows.forEach(row => {
+          const cells = row.querySelectorAll('th, td');
+          const rowText = Array.from(cells).map(cell => cell.textContent.trim()).join('\t');
+          text += rowText + '\n';
+        });
+        
+        // Add summary if available
+        if (summaryDiv) {
+          text += '\n--- Summary ---\n';
+          const summaryText = summaryDiv.innerText;
+          text += summaryText;
+        }
+        
+        // Copy to clipboard
+        navigator.clipboard.writeText(text).then(() => {
+          // Show success message
+          const originalText = copyBtn.textContent;
+          copyBtn.textContent = 'Copied!';
+          copyBtn.classList.remove('btn-info');
+          copyBtn.classList.add('btn-success');
+          setTimeout(() => {
+            copyBtn.textContent = originalText;
+            copyBtn.classList.remove('btn-success');
+            copyBtn.classList.add('btn-info');
+          }, 2000);
+        }).catch(err => {
+          showAlert('Failed to copy to clipboard: ' + err.message, 'danger');
+        });
+      });
+    }
+    
     document.getElementById('resultsContainer').scrollIntoView({behavior:'smooth'});
   } catch (err) {
-    alert('Error calculating results: ' + err.message);
+    showAlert('Error calculating results: ' + err.message, 'danger');
   }
 });
 </script>
